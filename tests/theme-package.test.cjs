@@ -26,6 +26,37 @@ test("theme ZIP preserves binary PNG and disabled component settings across reop
   const restored = h.themeEditorModel.toggle(h.themeEditorModel.create(result.theme), "conversation", "symbol", true);
   assert.equal(restored.theme.conversation.components.symbol.paint[0].source.width, sample().conversation.components.symbol.paint[0].source.width);
 });
+test("character unit visibility survives editor, ZIP and stored-theme round trips with strict scope", async () => {
+  const h = harness(), state = h.themeEditorModel.create(sample());
+  assert.equal(state.theme.conversation.components.measure.text.showUnit, undefined);
+  const hidden = h.themeEditorModel.edit(state, "conversation", "measure", {
+    text: { ...state.theme.conversation.components.measure.text, showUnit: false },
+  });
+  const bytes = h.themePackage.pack(hidden.theme, png());
+  const result = await h.themePackage.read(bytes);
+  assert.equal(h.themeEditorModel.create(result.theme).theme.conversation.components.measure.text.showUnit, false);
+  const saved = await h.themeSettings.importZip(bytes);
+  assert.equal((await h.themeSettings.layout(saved)).conversation.components.measure.text.showUnit, false);
+  for (const value of [true, false]) {
+    const theme = structuredClone(result.theme);
+    theme.conversation.components.measure.text.showUnit = value;
+    assert.doesNotThrow(() => h.themeContract.validateTheme(theme));
+  }
+  for (const value of [null, 0, "false"]) {
+    const theme = structuredClone(result.theme);
+    theme.conversation.components.measure.text.showUnit = value;
+    assert.throws(() => h.themeContract.validateTheme(theme));
+  }
+  for (const [mode, role] of [["idle", "measure"], ["conversation", "secondary"]]) {
+    const theme = structuredClone(result.theme);
+    theme[mode].components[role].text.showUnit = false;
+    assert.throws(() => h.themeContract.validateTheme(theme));
+  }
+  const legacy = JSON.parse(fs.readFileSync("tests/fixtures/theme-v1.json", "utf8"));
+  legacy.conversation.components.measure.text.showUnit = false;
+  assert.throws(() => h.themeContract.validateTheme(legacy));
+});
+
 test("theme ZIP rejects corrupt records, CRC, unsafe composition, compression and image-pair mismatches", async () => {
   const h = harness(), bytes = h.themePackage.pack(sample(), png());
   const badCrc = bytes.slice(); badCrc[60] ^= 1;

@@ -94,12 +94,14 @@
         } else {
           const font = box.text;
           keys(font, ["family", "size", "weight", "color", "align",
-            ...(role === "measure" ? ["numericSize", "numericWeight"] : [])], ["family", "size", "weight", "color"]);
+            ...(role === "measure" ? ["numericSize", "numericWeight"] : []),
+            ...(modern && mode === "conversation" && role === "measure" ? ["showUnit"] : [])], ["family", "size", "weight", "color"]);
           if (typeof font.family !== "string" || !font.family.trim() || !/^[\p{L}\p{M}\p{N} _.()\-]{1,64}$/u.test(font.family)
             || !integer(font.size, limits.fontMin, limits.fontMax) || ![400, 500, 600, 700].includes(font.weight)
             || !color(font.color, false) || (font.align !== undefined && !["left", "center", "right"].includes(font.align))
             || (font.numericSize !== undefined && !integer(font.numericSize, limits.fontMin, limits.fontMax))
-            || (font.numericWeight !== undefined && ![400, 500, 600, 700].includes(font.numericWeight))) fail("theme-font");
+            || (font.numericWeight !== undefined && ![400, 500, 600, 700].includes(font.numericWeight))
+            || (font.showUnit !== undefined && typeof font.showUnit !== "boolean")) fail("theme-font");
         }
       }
     }

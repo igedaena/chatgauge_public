@@ -193,7 +193,7 @@
           @keyframes theme-pulse { to { opacity: .25; } }
           @media (prefers-reduced-motion: reduce) { .symbol .sprite { animation: none !important; } }
           .measure[data-numeric="true"] .primary { font-size: var(--numeric-size); font-weight: var(--numeric-weight); }
-          .unit { color: var(--muted); font-size: var(--unit-size, 12px); font-weight: var(--unit-weight, 400); }
+          .unit { color: inherit; font-size: var(--unit-size, 12px); font-weight: var(--unit-weight, 400); }
           .brand-muted { color: var(--muted); }
           button:hover:enabled { color: var(--status); background-color: color-mix(in srgb, var(--status) 7%, transparent); }
           button:focus-visible { outline: 2px solid var(--status); outline-offset: -2px; }
@@ -443,7 +443,7 @@
         const primaryLabel = refs.primary;
         const charactersText = shown.numeric ? compactCharacters(shown.charactersText) : shown.primary;
         primaryLabel.textContent = charactersText;
-        if (shown.numeric) {
+        if (shown.numeric && layout?.conversation?.components.measure?.text?.showUnit !== false) {
           const unit = document.createElement("span");
           unit.className = "unit";
           unit.textContent = t("character_unit");

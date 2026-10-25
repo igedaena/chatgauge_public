@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.7 — Published on Firefox Add-ons, 2026-10-25
+
+- Support the optional character-unit visibility setting in v2 themes.
+  Existing themes continue to show character units by default.
+- Make visible character units follow the character-count element's color.
+- Include the independently versioned theme editor 0.1.1 with a Show character
+  unit checkbox. Hidden-unit themes require the updated extension.
+- Keep permissions and data handling unchanged.
+
+### 한국어
+
+- v2 테마의 문자 수 단위 표시/숨김 설정을 지원합니다. 기존 테마는 기본 표시를 유지합니다.
+- 표시 중인 단위가 숫자와 같은 요소 색상을 따르도록 수정했습니다.
+- 별도 테마 에디터0.1.1에 ‘단위 표시 (자 / chars)’ 체크박스를 추가했습니다.
+  단위를 숨긴 테마에는 업데이트된 본체가 필요합니다.
+- 권한과 데이터 처리 방식은 변경하지 않았습니다.
+
 ## 0.3.6 — Published on Firefox Add-ons, 2026-10-24
 
 - Keep the meter aligned when ChatGPT's summary panel opens or closes.

@@ -1,6 +1,6 @@
 # ChatGauge data handling
 
-Last updated: 2026-10-24. This describes the source in version 0.3.6.
+Last updated: 2026-10-25. This describes the source in version 0.3.7.
 
 ## Conversation access
 

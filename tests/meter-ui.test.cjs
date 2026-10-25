@@ -36,6 +36,32 @@ function harness(locale, connected = false, optionsConnected = false, literalTra
   return { ui, nodes, calls, view, document, context, t: context.Chatcouter.i18n.t };
 }
 
+test("theme character unit toggle only changes the visible suffix in both locales", () => {
+  for (const locale of ["ko", "en"]) for (const showUnit of [undefined, true, false]) {
+    const theme = JSON.parse(fs.readFileSync("src/themes/default-sample.json", "utf8"));
+    theme.atlasUrl = "data:image/png;base64,synthetic";
+    if (showUnit !== undefined) theme.conversation.components.measure.text.showUnit = showUnit;
+    const h = harness(locale, true, true, undefined, theme);
+    const unit = showUnit === false ? "" : h.t("character_unit");
+    h.ui.render(h.view);
+    assert.equal(h.nodes[".primary"].textContent, "1,234" + unit);
+    assert.ok(h.nodes[".measure"].attributes["aria-label"].includes(h.view.display.primary));
+    h.ui.render({ ...h.view, state: "fallback", display: { ...h.view.display,
+      primary: h.t("character_count", h.t("screen_number", "12,345,678")),
+      charactersText: h.t("screen_number", "12,345,678") } });
+    assert.equal(h.nodes[".primary"].textContent, h.t("screen_number", "10M+") + unit);
+    h.ui.render({ ...h.view, state: "loading" });
+    assert.equal(h.nodes[".primary"].textContent, h.t("measuring"));
+    h.ui.render({ ...h.view, exportBusy: true });
+    assert.equal(h.nodes[".primary"].textContent, h.t("export_preparing"));
+    h.ui.render({ ...h.view, pageKind: "home", state: "idle", display: { primary: "ChatGauge", secondary: "" } });
+    assert.equal(h.nodes[".primary"].textContent, "ChatGauge");
+    h.ui.render(h.view);
+    assert.equal(h.nodes[".primary"].textContent, "1,234" + unit);
+    assert.equal(h.view.display.charactersText, "1,234");
+  }
+});
+
 test("old callers keep refresh/export and an explained disabled document control in both locales", () => {
   for (const locale of ["ko", "en"]) {
     const h = harness(locale);

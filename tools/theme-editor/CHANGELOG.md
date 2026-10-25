@@ -3,6 +3,21 @@
 The standalone editor has its own version, independent of the extension and
 the theme file format. Increase this version when publishing an editor update.
 
+## 0.1.1 — released, 2026-10-25
+
+- Add a Show character unit checkbox to show or hide the localized character
+  suffix (`자` / `chars`). Preserve the choice when saving and reopening themes.
+- Make visible character units follow the character-count element's color in
+  both editor previews and the updated extension.
+- Themes with hidden character units require ChatGauge 0.3.7 or later.
+
+### 한국어
+
+- 문자 수 요소에 ‘단위 표시 (자 / chars)’ 옵션을 추가했습니다.
+  테마를 저장하고 다시 열어도 표시/숨김 선택을 유지합니다.
+- 제작기 미리보기와 업데이트된 본체에서 단위가 숫자와 같은 요소 색상을 따릅니다.
+- 단위를 숨긴 테마를 본체에 적용하려면 ChatGauge 0.3.7 이상이 필요합니다.
+
 ## 0.1.0 — initial independently versioned release
 
 - Show the editor version in the standalone HTML.

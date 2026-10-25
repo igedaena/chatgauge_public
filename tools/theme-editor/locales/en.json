@@ -1,4 +1,7 @@
 {
+  "editor_show_unit": {
+    "message": "Show character unit (자 / chars)"
+  },
   "editor_title": {
     "message": "Theme editor",
     "description": "Theme editor editor_title"

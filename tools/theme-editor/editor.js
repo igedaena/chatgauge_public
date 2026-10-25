@@ -337,7 +337,9 @@
         primary.textContent = keys.map(key => t(key)).reduce((a, b) => Array.from(a).length >= Array.from(b).length ? a : b);
       } else {
         primary.textContent = "1,283,633";
-        const unit = document.createElement("span"); unit.className = "unit"; unit.textContent = t("character_unit"); primary.append(unit);
+        if (state.theme.conversation.components.measure.text.showUnit !== false) {
+          const unit = document.createElement("span"); unit.className = "unit"; unit.textContent = t("character_unit"); primary.append(unit);
+        }
       }
     }
   }
@@ -684,6 +686,13 @@
       field(fields, "align", style.align || "left", value => update("align", value), { options: ["left", "center", "right"].map(v => [v, t(`editor_${v}`)]), wide: true });
       colorField(fields, style.color, value => update("color", value));
       if (mode === "conversation" && selected === "measure") {
+        checkField(fields, "show_unit", style.showUnit !== false, checked => {
+          const text = { ...state.theme.conversation.components.measure.text };
+          // Omit the default so themes with the unit enabled remain readable by older versions.
+          if (checked) delete text.showUnit;
+          else text.showUnit = false;
+          modify({ text });
+        });
         const checkbox = checkField(fields, "message_preview", messagePreview, checked => { messagePreview = checked; renderPreview(); });
         checkbox.id = "message-preview";
       }
