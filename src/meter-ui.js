@@ -57,7 +57,7 @@
   function create({ document, window, getComposer, getOverlayRect, onMeasure, onExport, onExpand, onOptions, layout = null, editing = false }) {
     let uiPosition = null;
     let refs = null, currentHost = null, currentMode = null;
-    let entryValue, entryLabel = "";
+    let entryValue, entryFormat, entryLocale, entryLabel = "", entryTitle = "", lastView;
     let textObserver, textFrame, textAnimation, textAnimationKey = "";
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     function resetTextScroll() {
@@ -91,7 +91,7 @@
       });
     }
     document.fonts?.addEventListener?.("loadingdone", scheduleTextScroll);
-    reducedMotion?.addEventListener?.("change", scheduleTextScroll);
+    reducedMotion?.addEventListener?.("change", () => { if (lastView) render(lastView); });
     function element(tag, attributes = {}, text, svg = false) {
       const node = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag)
         : document.createElement(tag);
@@ -383,6 +383,7 @@
     }
 
     function render(view) {
+      lastView = view;
       createUi(view);
       if (refs.canvas) {
         // Use published bytes, never rounded
@@ -441,7 +442,9 @@
         button.dataset.indicator = shown.indicator;
         button.dataset.numeric = String(shown.numeric);
         const primaryLabel = refs.primary;
-        const charactersText = shown.numeric ? compactCharacters(shown.charactersText) : shown.primary;
+        const scrolling = button.dataset.scrollText === "true" && !reducedMotion?.matches;
+        const compactText = shown.numeric ? compactCharacters(shown.charactersText) : shown.primary;
+        const charactersText = shown.numeric && scrolling ? shown.charactersText : compactText;
         primaryLabel.textContent = charactersText;
         if (shown.numeric && layout?.conversation?.components.measure?.text?.showUnit !== false) {
           const unit = document.createElement("span");
@@ -455,18 +458,25 @@
           namePart.textContent = "Gauge";
           primaryLabel.append(namePart);
         }
-        button.title = shown.numeric && charactersText !== shown.charactersText
+        button.title = shown.numeric && compactText !== shown.charactersText
           ? [shown.primary, shown.title].filter(Boolean).join(" · ") : shown.title;
         button.setAttribute("aria-label", [...new Set([shown.primary, shown.usagePrimary, shown.secondary, shown.title].filter(Boolean))].join(" · "));
       }
       if (refs.secondary) refs.secondary.textContent = shown.secondary;
       if (refs["entry-time"]) {
-        if (entryValue !== view.enteredAt) {
+        const format = view.entryTimeFormat === "12h" ? "12h" : "24h", locale = namespace.i18n.locale();
+        if (entryValue !== view.enteredAt || entryFormat !== format || entryLocale !== locale) {
           entryValue = view.enteredAt;
-          entryLabel = Number.isFinite(entryValue) ? new Date(entryValue).toLocaleTimeString(namespace.i18n.locale(),
+          entryFormat = format; entryLocale = locale;
+          const date = Number.isFinite(entryValue) ? new Date(entryValue) : null;
+          entryTitle = date ? date.toLocaleTimeString(locale,
             { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "";
+          entryLabel = date && format === "12h"
+            ? [date.getHours() % 12 || 12, date.getMinutes(), date.getSeconds()]
+              .map(value => String(value).padStart(2, "0")).join(":") : entryTitle;
         }
         refs["entry-time"].textContent = entryLabel;
+        refs["entry-time"].title = entryTitle ? t("entry_time", entryTitle) : "";
         refs["entry-time"].hidden = view.showEntryTime === false;
       }
       const controls = refs.controls;

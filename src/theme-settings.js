@@ -1,8 +1,9 @@
 (function registerThemeSettings(global) {
   "use strict";
   const ns = global.Chatcouter;
-  const ENABLED = "userThemeEnabled", THEME = "userTheme", ENTRY = "showEntryTime";
-  const keys = [ENABLED, THEME, ENTRY];
+  const ENABLED = "userThemeEnabled", THEME = "userTheme", ENTRY = "showEntryTime", ENTRY_FORMAT = "entryTimeFormat";
+  const keys = [ENABLED, THEME, ENTRY, ENTRY_FORMAT];
+  const normalizeEntryTimeFormat = value => value === "12h" ? "12h" : "24h";
   const bytesFrom = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
   function base64(bytes) {
     let text = "";
@@ -11,7 +12,8 @@
   }
   async function get() {
     const values = await global.browser.storage.local.get(keys);
-    return { enabled: values[ENABLED] === true, entry: values[ENTRY] === true, stored: values[THEME] || null };
+    return { enabled: values[ENABLED] === true, entry: values[ENTRY] === true,
+      entryTimeFormat: normalizeEntryTimeFormat(values[ENTRY_FORMAT]), stored: values[THEME] || null };
   }
   async function layout(stored) {
     if (!stored || typeof stored.png !== "string" || stored.png.length > Math.ceil(ns.themeContract.limits.pngBytes / 3) * 4) throw new Error("theme-storage");
@@ -31,5 +33,10 @@
     if (![ENABLED, ENTRY].includes(key) || typeof value !== "boolean") throw new TypeError("Invalid theme preference");
     await global.browser.storage.local.set({ [key]: value });
   }
-  ns.themeSettings = Object.freeze({ ENABLED, THEME, ENTRY, keys, get, layout, importZip, setFlag });
+  async function setEntryTimeFormat(value) {
+    if (!["24h", "12h"].includes(value)) throw new TypeError("Invalid entry time format");
+    await global.browser.storage.local.set({ [ENTRY_FORMAT]: value });
+  }
+  ns.themeSettings = Object.freeze({ ENABLED, THEME, ENTRY, ENTRY_FORMAT, keys,
+    normalizeEntryTimeFormat, setEntryTimeFormat, get, layout, importZip, setFlag });
 })(globalThis);

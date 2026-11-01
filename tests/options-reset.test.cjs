@@ -5,15 +5,17 @@ const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve()
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 function profile(initial) {
   const values = { ...initial }, listeners = new Set();
-  let tail = Promise.resolve(), delay, failRemove = false;
+  let tail = Promise.resolve(), delay, failRemove = false, failSet = false;
   const emit = changes => { for (const fn of listeners) fn(changes, "local"); };
   return {
     values, listeners,
     locks: { request: (name, work) => { const next = tail.then(work); tail = next.catch(() => {}); return next; } },
     delayWrite: gate => { delay = gate; }, failRemove: value => { failRemove = value; },
+    failSet: value => { failSet = value; },
     local: {
       get: async () => ({ ...values }),
       set: async patch => {
+        if (failSet) throw new Error("write failed");
         if (delay) { const gate = delay; delay = null; await gate.promise; }
         const changes = Object.fromEntries(Object.entries(patch).map(([key, newValue]) => [key, { oldValue: values[key], newValue }]));
         Object.assign(values, patch); emit(changes);
@@ -56,12 +58,12 @@ async function page(shared, locale = "ko") {
   };
 }
 const customized = {
-  exportFormats: ["json", "html"], updateOnUserInput: true,
+  exportFormats: ["json", "html"], updateOnUserInput: true, fullUsageRefresh: false,
   filenameOptions: { includeDate: false, includeTime: false, includeUnchecked: false },
   filenameIncludeDate: false, filenameIncludeTime: false, filenameIncludeUnchecked: false,
   sendShortcut: { key: "k", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false },
   capacityBackgroundEnabled: false, capacityBackgroundLimitsKB: { secondKB: 333, thirdKB: 999 }, capacityEntryTransition: true,
-  userThemeEnabled: true, showEntryTime: true, userTheme: { theme: {}, png: "old" }, unrelated: "keep",
+  userThemeEnabled: true, showEntryTime: true, entryTimeFormat: "12h", userTheme: { theme: {}, png: "old" }, unrelated: "keep",
 };
 test("reset removes only managed settings, including legacy filenames and theme, and updates open pages in both languages", async () => {
   for (const locale of ["ko", "en"]) {
@@ -76,8 +78,14 @@ test("reset removes only managed settings, including legacy filenames and theme,
       assert.deepEqual(JSON.parse(JSON.stringify(await ns.exportSettings.getCapacityBackground())),
         { enabled: true, secondKB: 200, thirdKB: 400, entryTransition: false });
       for (const id of ["update-on-user-input", "theme-enabled", "entry-enabled", "capacity-entry"]) assert.equal(p.node(id).checked, false);
+      assert.equal(p.node("recent-message-refresh").checked, false);
+      assert.equal(await ns.exportSettings.getFullUsageRefresh(), true);
+      assert.equal(p.node("response-mode-setting").hidden, true);
+      assert.equal(p.node("response-mode-hint").hidden, true);
       for (const id of ["filename-date", "filename-time", "filename-unchecked"]) assert.equal(p.node(id).checked, true);
       assert.equal(p.node("theme-controls").hidden, true);
+      assert.equal(p.node("entry-time-format").value, "24h");
+      assert.equal(p.node("entry-time-format").disabled, true);
       assert.equal(p.node("send-key").value, "");
       assert.equal(p.node("capacity-second").value, "200"); assert.equal(p.node("capacity-third").value, "400");
     }
@@ -107,4 +115,30 @@ test("pending theme decode/import locks local reset and cannot restore a theme a
   const resetting = b.reset(); await flush(); gate.resolve(); await resetting; await flush();
   assert.deepEqual(shared.values, { unrelated: "keep" }); assert.equal(a.node("reset-settings").disabled, false);
   assert.equal(a.node("theme-enabled").checked, false);
+});
+
+
+test("entry time format synchronizes independently, survives hiding and rolls back failed saves", async () => {
+  for (const locale of ["ko", "en"]) {
+    const shared = profile({ showEntryTime: true, entryTimeFormat: "invalid", unrelated: "keep" });
+    const a = await page(shared, locale), b = await page(shared, locale);
+    assert.equal(a.node("entry-time-format").value, "24h");
+    a.node("entry-time-format").value = "12h"; a.node("entry-time-format").handlers.change(); await flush();
+    assert.equal(shared.values.entryTimeFormat, "12h");
+    assert.equal(b.node("entry-time-format").value, "12h");
+    assert.equal(b.node("entry-time-format").disabled, false);
+    b.node("entry-enabled").checked = false; b.node("entry-enabled").handlers.change(); await flush();
+    for (const p of [a, b]) { assert.equal(p.node("entry-time-format").value, "12h"); assert.equal(p.node("entry-time-format").disabled, true); }
+    a.node("entry-enabled").checked = true; a.node("entry-enabled").handlers.change(); await flush();
+    shared.failSet(true);
+    a.node("entry-time-format").value = "24h"; a.node("entry-time-format").handlers.change(); await flush();
+    assert.equal(shared.values.entryTimeFormat, "12h"); assert.equal(a.node("entry-time-format").value, "12h");
+    assert.equal(a.node("entry-time-format").disabled, false);
+    assert.equal(a.node("status").textContent, a.context.Chatcouter.i18n.t("settings_save_failed"));
+    shared.failSet(false);
+    await assert.rejects(a.context.Chatcouter.themeSettings.setEntryTimeFormat("invalid"));
+    await shared.local.remove(["entryTimeFormat"]); await flush();
+    for (const p of [a, b]) { assert.equal(p.node("entry-time-format").value, "24h"); assert.equal(p.node("entry-time-format").disabled, false); }
+    assert.equal(shared.values.unrelated, "keep");
+  }
 });

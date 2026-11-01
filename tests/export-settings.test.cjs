@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 
-async function harness(stored, { readFails = false, writeFails = false, inputMode, filenameOptions, sendShortcut, capacityBackground, locale = "ko", sharedStorage } = {}) {
+async function harness(stored, { readFails = false, writeFails = false, inputMode, productMode = false, fullRefresh, filenameOptions, sendShortcut, capacityBackground, locale = "ko", sharedStorage } = {}) {
   const inputs = ["md", "json", "html"].map((value) => ({ value, checked: false }));
   const handlers = {};
   const fieldset = { disabled: true, addEventListener: (name, fn) => { handlers[name] = fn; } };
@@ -18,6 +18,8 @@ async function harness(stored, { readFails = false, writeFails = false, inputMod
   const timeInput = { checked: false };
   const uncheckedInput = { checked: false };
   const modeInput = { checked: false };
+  const recentInput = { checked: false };
+  const modeSetting = { hidden: false }, modeHint = { hidden: false };
   const capacityFieldset = { disabled: true, addEventListener: (name, fn) => { handlers[`capacity-${name}`] = fn; } };
   const capacityEnabled = { checked: false };
   const capacityEntry = { checked: false }, capacityEntrySetting = { hidden: true }, capacityEntryHint = { hidden: true };
@@ -36,6 +38,7 @@ async function harness(stored, { readFails = false, writeFails = false, inputMod
       querySelectorAll: (selector) => selector === "[data-i18n]" ? [] : inputs,
       getElementById: (id) => ({ "export-formats": fieldset, "refresh-settings": refreshFieldset,
         "update-on-user-input": modeInput, "filename-settings": filenameFieldset,
+        "recent-message-refresh": recentInput, "response-mode-setting": modeSetting, "response-mode-hint": modeHint,
         "filename-date": dateInput, "filename-time": timeInput, "filename-unchecked": uncheckedInput,
         "send-key-settings": sendKeyFieldset, "send-key": sendKeyInput, "send-key-clear": sendKeyClear,
         "capacity-settings": capacityFieldset, "capacity-enabled": capacityEnabled, "capacity-second": capacitySecond,
@@ -47,13 +50,14 @@ async function harness(stored, { readFails = false, writeFails = false, inputMod
     }, local: {
       get: async () => {
         if (readFails) throw new Error("read failure");
-        return { exportFormats: preferences, updateOnUserInput: inputMode, filenameOptions, sendShortcut, ...filenameFields };
+        return { exportFormats: preferences, updateOnUserInput: inputMode, fullUsageRefresh: fullRefresh, filenameOptions, sendShortcut, ...filenameFields };
       },
       set: async (value) => {
         if (writeFails) throw new Error("write failure");
         writes.push(value);
         if (Object.hasOwn(value, "exportFormats")) preferences = value.exportFormats;
         if (Object.hasOwn(value, "updateOnUserInput")) inputMode = value.updateOnUserInput;
+        if (Object.hasOwn(value, "fullUsageRefresh")) fullRefresh = value.fullUsageRefresh;
         if (Object.hasOwn(value, "filenameOptions")) filenameOptions = value.filenameOptions;
         if (Object.hasOwn(value, "sendShortcut")) sendShortcut = value.sendShortcut;
         for (const [key, field] of Object.entries(value)) {
@@ -64,19 +68,88 @@ async function harness(stored, { readFails = false, writeFails = false, inputMod
       },
     } } },
   });
-  const load = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
+  const load = (file) => {
+    let source = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+    if (!productMode && file === "src/export-settings.js") source = source.replace(
+      "const AI_RESPONSE_REFRESH_AVAILABLE = false;", "const AI_RESPONSE_REFRESH_AVAILABLE = true;");
+    return vm.runInContext(source, context);
+  };
   load("src/i18n.js");
   load("src/export-settings.js");
   await load("src/options/options.js");
   return { context, inputs, fieldset, refreshFieldset, filenameFieldset, dateInput, timeInput, uncheckedInput, modeInput, status, writes,
-    sendKeyFieldset, sendKeyInput, sendKeyClear,
+    sendKeyFieldset, sendKeyInput, sendKeyClear, recentInput, modeSetting, modeHint,
     capacityFieldset, capacityEnabled, capacitySecond, capacityThird, capacityError, capacityEntry, capacityEntrySetting,
     changeCapacity: target => handlers["capacity-change"]({ target }),
     captureKey: (event) => handlers["send-key-keydown"]({ preventDefault() {}, ...event }),
     clearKey: () => handlers["send-key-clear-click"](),
     changeFilename: (target) => handlers["filename-change"](target ? { target } : undefined),
-    change: () => handlers.change(), changeMode: () => handlers["refresh-change"]() };
+    change: () => handlers.change(), changeMode: () => handlers["refresh-change"]({ target: modeInput }),
+    changeRecent: () => handlers["refresh-change"]({ target: recentInput }) };
 }
+
+test("shipped recent-message option defaults OFF with full reads and stays synchronized across windows", async () => {
+  for (const locale of ["ko", "en"]) for (const inputMode of [false, true]) {
+    const h = await harness(["md"], { productMode: true, inputMode, locale });
+    const settings = h.context.Chatcouter.exportSettings;
+    assert.equal(h.recentInput.checked, false);
+    assert.equal(h.modeSetting.hidden, true); assert.equal(h.modeHint.hidden, true);
+    assert.equal(settings.resolveUpdateOnUserInput(inputMode), true);
+    h.modeInput.checked = !inputMode; await h.changeMode();
+    assert.equal(h.writes.length, 0, "hidden legacy changes are disabled");
+    h.recentInput.checked = true; await h.changeRecent();
+    assert.deepEqual(Object.keys(h.writes[0]), ["fullUsageRefresh"]);
+    assert.equal(await settings.getFullUsageRefresh(), false);
+    assert.equal(await settings.getUpdateOnUserInput(), inputMode, "raw legacy preference is preserved");
+    assert.match(h.context.Chatcouter.i18n.t("refresh_mode_hint"), locale === "ko" ? /기본은 서버에 저장된 대화 전체/ : /By default, usage is refreshed from the full conversation/);
+  }
+  const shared = sharedPreferences();
+  const a = await harness(undefined, { productMode: true, sharedStorage: shared.storage });
+  const b = await harness(undefined, { productMode: true, sharedStorage: shared.storage });
+  a.recentInput.checked = true; await a.changeRecent();
+  assert.equal(b.recentInput.checked, true);
+  shared.apply({ fullUsageRefresh: undefined });
+  assert.equal(a.recentInput.checked, false); assert.equal(b.recentInput.checked, false);
+});
+
+test("existing full/lightweight selections keep their meaning with the inverted recent-message checkbox", async () => {
+  for (const locale of ["ko", "en"]) for (const fullRefresh of [true, false]) {
+    const shared = sharedPreferences({ fullUsageRefresh: fullRefresh });
+    for (let open = 0; open < 2; open++) {
+      const h = await harness(["md"], { productMode: true, sharedStorage: shared.storage, locale });
+      assert.equal(h.recentInput.checked, !fullRefresh);
+      assert.equal(await h.context.Chatcouter.exportSettings.getFullUsageRefresh(), fullRefresh);
+      assert.equal(h.writes.length, 0, "opening settings does not migrate or overwrite an explicit selection");
+    }
+  }
+});
+
+test("a newer recent-message choice wins over an older in-flight options read", async () => {
+  const shared = sharedPreferences({ fullUsageRefresh: true });
+  const get = shared.storage.local.get;
+  let finish;
+  shared.storage.local.get = key => key === "fullUsageRefresh"
+    ? new Promise(resolve => { finish = resolve; }) : get(key);
+  const opening = harness(["md"], { productMode: true, sharedStorage: shared.storage });
+  await flushChanges();
+  shared.apply({ fullUsageRefresh: false });
+  finish({ fullUsageRefresh: true });
+  const h = await opening;
+  assert.equal(h.recentInput.checked, true);
+  assert.equal(h.refreshFieldset.disabled, false);
+});
+
+test("failed recent-message preference writes restore the previous selection without touching legacy storage", async () => {
+  for (const fullRefresh of [true, false]) {
+    const h = await harness(["md"], { productMode: true, fullRefresh, inputMode: false, writeFails: true });
+    h.recentInput.checked = fullRefresh; await h.changeRecent();
+    assert.equal(h.recentInput.checked, !fullRefresh);
+    assert.equal(h.refreshFieldset.disabled, false);
+    assert.equal(h.writes.length, 0);
+    assert.equal(await h.context.Chatcouter.exportSettings.getUpdateOnUserInput(), false);
+    assert.equal(await h.context.Chatcouter.exportSettings.getFullUsageRefresh(), fullRefresh);
+  }
+});
 
 test("capacity limits autosave as a valid pair, survive OFF and reject invalid drafts in both languages", async () => {
   for (const locale of ["ko", "en"]) {

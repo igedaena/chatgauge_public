@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.8 — Published on Firefox Add-ons, 2026-11-01
+
+- Refresh automatically when a message is submitted, using full server-stored
+  conversation data by default without waiting for the AI response to finish.
+- Add optional Refresh from recent messages for lightweight estimates from a
+  full baseline and recent rendered messages. Attempt a full refresh when that
+  recent range cannot be read. Entry and manual refresh use full server data;
+  View and Export remain independent.
+- Preserve explicitly stored full/recent choices. Unset, reset or unreadable
+  preferences use full refreshes. Explain server timing and screen-formatting
+  differences in the refresh help.
+- Show full large counts with the existing themed scrolling display. With
+  reduced motion, stop scrolling and retain the 10M+ abbreviation and exact tooltip.
+- Offer 24-hour or 12-hour conversation entry-time digits, preserving the original
+  visit time and keeping a 24-hour tooltip. The 12-hour display omits AM/PM.
+- Keep permissions, data handling, theme format and the separate theme editor
+  0.1.1 release unchanged.
+
+### 한국어
+
+- 사용자 메시지를 보내면 AI 응답 완료를 기다리지 않고 자동 갱신하며,
+  기본은 서버에 저장된 대화 전체 조회입니다.
+- 선택적인 ‘최근 메시지로 갱신’은 전체 기준값에 최근 화면 메시지를 반영합니다.
+  최근 구간을 읽지 못하면 전체 조회를 시도합니다. 입장·수동 갱신은 전체 조회이며
+  펼쳐보기·내보내기는 독립적인 서버 조회를 유지합니다.
+- 명시적으로 저장된 전체/최근 선택을 보존하며 미설정·초기화·읽기 실패는 전체입니다.
+  물음표 도움말에서 서버 시점과 화면 표현에 따른 차이를 설명합니다.
+- 테마의 큰 숫자는 전체 숫자와 기존 넘침 흐르기를 사용합니다. 움직임 줄이기에서는
+  흐르기를 멈추고 천만 이상은10M+로 축약하되 정확한 수치는 툴팁에 남깁니다.
+- 입장 시각에24/12시간제를 선택할 수 있습니다. 원래 입장 시각을 유지하며
+  12시간제는 오전/오후 없이 표시하고 툴팁은24시간제를 사용합니다.
+- 권한·데이터 처리·테마 형식과 독립 제작기0.1.1 배포본은 유지합니다.
+  Firefox 부가 기능 스토어에 게시했습니다.
+
 ## 0.3.7 — Published on Firefox Add-ons, 2026-10-25
 
 - Support the optional character-unit visibility setting in v2 themes.

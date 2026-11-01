@@ -32,7 +32,7 @@
     });
   }
 
-  function measureConversation(messages) {
+  function measureConversation(messages, contributions = null) {
     const totals = {
       characters: 0,
       utf8Bytes: 0,
@@ -45,12 +45,20 @@
     const encoder = new TextEncoder();
 
     for (const message of messages) {
-      totals.characters += Array.from(message.text).length;
-      totals.utf8Bytes += encoder.encode(message.text).byteLength;
+      const characters = Array.from(message.text).length;
+      const utf8Bytes = encoder.encode(message.text).byteLength;
+      totals.characters += characters;
+      totals.utf8Bytes += utf8Bytes;
       totals[`${message.role}Messages`] += 1;
       if (message.text.length === 0) {
         totals.emptyMessages += 1;
       }
+      if (contributions) contributions.set(message.id, {
+        characters, utf8Bytes, messages: 1,
+        userMessages: Number(message.role === "user"),
+        assistantMessages: Number(message.role === "assistant"),
+        emptyMessages: Number(message.text.length === 0),
+      });
     }
 
     return Object.freeze(totals);

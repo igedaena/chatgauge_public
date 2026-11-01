@@ -9,6 +9,11 @@ extension. Its version appears above the editor title and comes from
 `tools/theme-editor/version.json`. See [CHANGELOG.md](CHANGELOG.md) for editor
 changes. The theme file format has its own separate version.
 
+The extension 0.3.8 release retains the previously published editor 0.1.1 HTML
+and ZIP. Building from this source includes newer shared display code and
+translations; the generated HTML may differ from the retained 0.1.1 download.
+The editor source version and the retained download have not been updated.
+
 To build the standalone HTML from this repository with Node.js 24 or later:
 
 ```sh

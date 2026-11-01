@@ -80,6 +80,7 @@ export function validateContentScriptDependencies(entry) {
     "src/exporters/markdown.js": ["src/i18n.js", "src/model.js", "src/exporters/display-markup.js"],
     "src/exporters/html.js": ["src/i18n.js", "src/model.js", "src/exporters/display-markup.js"],
     "src/adapters/chatgpt-api.js": ["src/model.js"],
+    "src/automatic-totals.js": ["src/model.js"],
     "src/adapters/chatgpt-dom.js": ["src/model.js"],
     "src/conversation-snapshot.js": ["src/adapters/chatgpt-api.js", "src/adapters/chatgpt-dom.js", "src/refresh-policy.js"],
     "src/exporters/fresh.js": ["src/i18n.js", "src/conversation-snapshot.js", "src/exporters/common.js", "src/exporters/markdown.js", "src/exporters/json.js", "src/exporters/html.js", "src/exporters/zip.js"],
@@ -88,7 +89,7 @@ export function validateContentScriptDependencies(entry) {
     "src/theme-layout.js": ["src/theme-contract.js"],
     "src/meter-ui.js": ["src/i18n.js", "src/ui-position.js", "src/theme-layout.js"],
     "src/document-viewer.js": [],
-    "src/content.js": ["src/theme-settings.js", "src/i18n.js", "src/model.js", "src/export-settings.js", "src/adapters/chatgpt-api.js", "src/adapters/chatgpt-dom.js", "src/refresh-policy.js", "src/conversation-snapshot.js", "src/exporters/fresh.js", "src/meter-ui.js", "src/document-viewer.js"],
+    "src/content.js": ["src/theme-settings.js", "src/i18n.js", "src/model.js", "src/automatic-totals.js", "src/export-settings.js", "src/adapters/chatgpt-api.js", "src/adapters/chatgpt-dom.js", "src/refresh-policy.js", "src/conversation-snapshot.js", "src/exporters/fresh.js", "src/meter-ui.js", "src/document-viewer.js"],
   };
   for (const [consumer, required] of Object.entries(dependencies)) {
     const index = entry.js.indexOf(consumer);

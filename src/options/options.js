@@ -16,6 +16,9 @@
   const includeUnchecked = document.getElementById("filename-unchecked");
   const inputs = [...document.querySelectorAll('#export-formats input[type="checkbox"]')];
   const updateOnInput = document.getElementById("update-on-user-input");
+  const recentRefreshInput = document.getElementById("recent-message-refresh");
+  document.getElementById("response-mode-setting").hidden = !settings.AI_RESPONSE_REFRESH_AVAILABLE;
+  document.getElementById("response-mode-hint").hidden = !settings.AI_RESPONSE_REFRESH_AVAILABLE;
   const status = document.getElementById("status");
   let noticeRevision = 0;
   const notice = global.Chatcouter.optionsNotice = Object.freeze({
@@ -33,11 +36,12 @@
   let capacity = settings.normalizeCapacityBackground();
   let selected;
   let inputMode;
+  let fullUsageRefresh;
   let filenameOptions;
   let sendShortcut;
   let loaded = false;
   let filenameRefresh = Promise.resolve();
-  const revisions = { formats: 0, filename: 0, mode: 0, shortcut: 0, capacityEnabled: 0, capacityLimits: 0, capacityEntry: 0 };
+  const revisions = { formats: 0, filename: 0, mode: 0, full: 0, shortcut: 0, capacityEnabled: 0, capacityLimits: 0, capacityEntry: 0 };
   const filenameInputs = { includeDate, includeTime, includeUnchecked };
   sendKeyInput.placeholder = t("send_key_placeholder");
   function disableSettings(disabled) {
@@ -104,6 +108,11 @@
       inputMode = settings.normalizeUpdateOnUserInput(changes[settings.UPDATE_ON_INPUT_KEY].newValue);
       if (loaded) updateOnInput.checked = inputMode;
     }
+    if (Object.hasOwn(changes, settings.FULL_USAGE_REFRESH_KEY)) {
+      revisions.full++;
+      fullUsageRefresh = settings.normalizeFullUsageRefresh(changes[settings.FULL_USAGE_REFRESH_KEY].newValue);
+      if (loaded) recentRefreshInput.checked = !fullUsageRefresh;
+    }
     if (Object.hasOwn(changes, settings.SEND_SHORTCUT_KEY)) {
       revisions.shortcut++;
       sendShortcut = settings.normalizeSendShortcut(changes[settings.SEND_SHORTCUT_KEY].newValue);
@@ -130,6 +139,8 @@
     if (!revisions.filename) filenameOptions = preferences.filenameOptions;
     const mode = await settings.getUpdateOnUserInput();
     if (!revisions.mode) inputMode = mode;
+    const full = await settings.getFullUsageRefresh();
+    if (!revisions.full) fullUsageRefresh = full;
     const shortcut = await settings.getSendShortcut();
     if (!revisions.shortcut) sendShortcut = shortcut;
     const capacityValue = await settings.getCapacityBackground();
@@ -150,6 +161,7 @@
     showSelection();
     showFilenameOptions();
     updateOnInput.checked = inputMode;
+    recentRefreshInput.checked = !fullUsageRefresh;
     showSendShortcut();
     showCapacity();
     disableSettings(false);
@@ -200,20 +212,28 @@
       disableSettings(false);
     }
   });
-  refreshFieldset.addEventListener("change", async () => {
+  refreshFieldset.addEventListener("change", async (event) => {
+    const legacyMode = event.target === updateOnInput;
+    if (legacyMode ? !settings.AI_RESPONSE_REFRESH_AVAILABLE : event.target !== recentRefreshInput) return;
     disableSettings(true);
     const noticeToken = notice.begin(t("settings_saving"));
-    const revision = revisions.mode;
+    const field = legacyMode ? "mode" : "full";
+    const revision = revisions[field];
     try {
-      const value = updateOnInput.checked;
-      const saved = await write(() => settings.setUpdateOnUserInput(value));
-      if (revision === revisions.mode) inputMode = saved;
+      const value = legacyMode ? updateOnInput.checked : !recentRefreshInput.checked;
+      const saved = await write(() => legacyMode ? settings.setUpdateOnUserInput(value) : settings.setFullUsageRefresh(value));
+      if (revision === revisions[field]) {
+        if (legacyMode) inputMode = saved;
+        else fullUsageRefresh = saved;
+      }
       notice.finish(noticeToken, t("refresh_saved"));
     } catch {
       updateOnInput.checked = inputMode;
+      recentRefreshInput.checked = !fullUsageRefresh;
       notice.finish(noticeToken, t("settings_save_failed"));
     } finally {
       updateOnInput.checked = inputMode;
+      recentRefreshInput.checked = !fullUsageRefresh;
       disableSettings(false);
     }
   });

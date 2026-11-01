@@ -25,14 +25,17 @@ Requires Firefox 140 or later and a signed-in ChatGPT account.
 [Firefox 부가 기능 스토어](https://addons.mozilla.org/addon/chatgauge/)에서 설치할 수 있습니다.
 Firefox 140 이상과 ChatGPT 로그인이 필요합니다.
 
-This source corresponds to version 0.3.7, approved on Firefox Add-ons. For published downloads,
+The published Firefox Add-ons release is 0.3.8. This source corresponds to that
+release, including automatic-update and display changes.
+The separate theme editor release remains 0.1.1. For published downloads,
 see [GitHub Releases](https://github.com/igedaena/chatgauge_public/releases).
 See [CHANGELOG.md](CHANGELOG.md) for changes between versions.
 
 ## Feature details
 
 - Character count and UTF-8 byte size for user and assistant text.
-- Automatic updates, a manual refresh, and an optional update-on-input mode.
+- Updates on your messages, with full server-stored refreshes by default and optional lightweight updates from recent messages.
+- Manual refresh whenever a newer server-stored checkpoint is needed.
 - A read-only HTML view in a new tab; use the browser's Ctrl+F to search it.
 - Markdown, JSON and HTML export. Selecting multiple formats downloads a ZIP.
 - Local preferences for export formats, filenames and a custom send shortcut.
@@ -45,6 +48,34 @@ See [CHANGELOG.md](CHANGELOG.md) for changes between versions.
 The meter appears next to the message composer. Click its count to refresh,
 **View / 펼쳐보기** to open the stored conversation, or **Export / 내보내기** to
 download it. Open the extension's toolbar icon to change preferences.
+
+Automatic updates begin when you send a message and use the full server-stored
+conversation by default. Enable **Refresh from recent messages** for lightweight
+updates from the visible recent range; if it cannot be read, a full refresh is
+attempted. Screen formatting and server timing can make counts differ. The latest
+messages or AI response may be reflected on a later input or manual refresh.
+Entry and manual refresh use full server data. View and Export perform independent
+reads. The **?** in settings explains the methods.
+
+메시지를 보내면 자동 갱신하며 기본은 서버 저장분 전체 조회입니다. **최근 메시지로
+갱신**을 켜면 화면의 최근 구간을 가볍게 반영하고, 읽지 못하면 전체 조회를
+시도합니다. 화면 표현과 서버 반영 시점에 따라 수치가 다를 수 있고 최신 메시지나
+AI 응답은 다음 입력 또는 수동 갱신 때 반영될 수 있습니다. 방 입장·수동 갱신은
+전체 조회이며 펼쳐보기·내보내기는 독립적으로 조회합니다. 설정의 **?**에서
+설명을 볼 수 있습니다.
+
+The themed meter shows large character counts in full and scrolls overflowing
+digits. With the system's reduced-motion preference, scrolling stops and counts
+of ten million or more use `10M+`; the tooltip keeps the exact number. Enable
+**Show conversation entry time** to display the original visit time in 24-hour
+(default) or 12-hour digits. The 12-hour display omits AM/PM; the tooltip uses
+24-hour time. This setting applies to the meter's entry time.
+
+테마 계기판의 큰 글자 수는 전체 숫자로 표시하고 넘치면 흐르게 표시합니다.
+시스템의 움직임 줄이기를 사용하면 흐르기를 멈추고 천만 이상을 `10M+`로
+축약하며 정확한 수치는 툴팁에 남깁니다. **입장 시각 표시**를 켜면 원래
+입장 시각을24시간제(기본) 또는12시간제로 표시할 수 있습니다.12시간제는
+오전/오후 없이 표시하고 툴팁은24시간제입니다. 계기판 입장 시각에 적용하는 설정입니다.
 
 ## Themes / 테마
 
@@ -61,6 +92,10 @@ the optional editor-only recovery ZIP.
 
 The editor is versioned independently; this source includes editor 0.1.1.
 See [its changelog](tools/theme-editor/CHANGELOG.md) for editor changes.
+
+The 0.3.8 extension release retains the existing editor 0.1.1 HTML/ZIP download.
+Rebuilding the editor from this source also includes current shared display code
+and translations, so the result may differ from that retained download.
 
 In the editor, **Show character unit** shows or hides `자` / `chars`. Visible units
 follow the character-count element's color. Themes with hidden units require
@@ -85,8 +120,7 @@ response may still be incomplete or absent from that stored snapshot. A yellow
 indicator means the current measurement could not be confirmed; a blue stored
 baseline does not by itself prove that the latest response is complete.
 
-If the conversation endpoint is unavailable, a screen-based fallback may count
-only the messages currently loaded in the page. ChatGPT interface or endpoint
+An unsuccessful full refresh keeps the previous reference and shows uncertainty. ChatGPT interface or endpoint
 changes can affect compatibility.
 
 View and Export perform their own reads. They do not reset the meter. Exports
@@ -135,7 +169,7 @@ To prepare an AMO upload, install Mozilla's `web-ext` tool, then run:
 ```sh
 node scripts/prepare-amo-package.mjs
 web-ext lint --source-dir dist/amo/runtime
-web-ext build --source-dir dist/amo/runtime --artifacts-dir dist/amo --filename ChatGauge-0.3.7-amo.zip
+web-ext build --source-dir dist/amo/runtime --artifacts-dir dist/amo --filename ChatGauge-0.3.8-amo.zip
 ```
 
 The staging script copies an explicit runtime allowlist without transforming

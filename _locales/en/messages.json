@@ -33,6 +33,9 @@
     "message": "Entered: $1",
     "description": "Local time when this conversation was detected"
   },
+  "entry_time_format": { "message": "Time format" },
+  "entry_time_24": { "message": "24-hour" },
+  "entry_time_12": { "message": "12-hour" },
   "extension_description": {
     "message": "Measure and export the text stored in the active ChatGPT conversation.",
     "description": "ChatGauge extension description"
@@ -142,7 +145,7 @@
     "description": "ChatGauge unavailable title"
   },
   "input_recovery_hint": {
-    "message": "Server data unverified · Sending your next message will load the server data again.",
+    "message": "Automatic refresh unverified. Your next message retries; refresh manually to check all stored data.",
     "description": "ChatGauge input recovery hint"
   },
   "automatic_recovery_hint": {
@@ -238,7 +241,7 @@
     "description": "ChatGauge update on input"
   },
   "refresh_mode_hint": {
-    "message": "When enabled, your messages trigger a server-data refresh without waiting for the AI response to complete. The latest response may not be reflected until your next message. When disabled, refreshes follow response completion.",
+    "message": "Your messages trigger automatic updates. By default, usage is refreshed from the full conversation stored on the server. Enable this option to update the estimate from recent messages shown on the page, with less server waiting. If they cannot be read, a full refresh is attempted. Screen formatting and server timing can make counts differ; the latest messages or AI response may be reflected on a later input or manual refresh. Entry and manual refresh use full server data.",
     "description": "ChatGauge refresh mode hint"
   },
   "refresh_scope_hint": {
@@ -453,5 +456,16 @@
   },
   "settings_reset_failed": {
     "message": "Could not reset settings. Please try again."
+  },
+  "automatic_recent_hint": {
+    "message": "Automatic estimate updated from recent visible messages. Refresh manually to check all stored messages in the current branch."
+  },
+  "recent_message_refresh": {
+    "message": "Refresh from recent messages",
+    "description": "Use recent visible messages for lightweight automatic updates"
+  },
+  "response_mode_hint": {
+    "message": "When enabled, your messages trigger a server-data refresh without waiting for the AI response to complete. The latest response may not be reflected until your next message. When disabled, refreshes follow response completion.",
+    "description": "ChatGauge refresh mode hint"
   }
 }

@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const test = require("node:test");
 const mockI18n = require("./helpers/i18n.cjs");
 
-function harness(locale, connected = false, optionsConnected = false, literalTranslation, layout = null) {
+function harness(locale, connected = false, optionsConnected = false, literalTranslation, layout = null, window = {}) {
   const nodes = {};
   const calls = { measure: 0, export: 0, expand: 0, options: 0, schedule: 0 };
   const Element = require("./helpers/meter-dom.cjs")(nodes);
@@ -24,7 +24,7 @@ function harness(locale, connected = false, optionsConnected = false, literalTra
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/theme-layout.js"), "utf8"), context);
   context.Chatcouter.uiPosition = { create: () => ({ schedule: () => calls.schedule++, destroy() {} }) };
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/meter-ui.js"), "utf8"), context);
-  const ui = context.Chatcouter.meterUi.create({ document, window: {}, getComposer: () => null,
+  const ui = context.Chatcouter.meterUi.create({ document, window, getComposer: () => null,
     layout: layout === true ? context.Chatcouter.themeLayout.guide : layout,
     onMeasure: () => calls.measure++, onExport: () => calls.export++,
     ...(connected ? { onExpand: () => calls.expand++ } : {}),
@@ -49,7 +49,7 @@ test("theme character unit toggle only changes the visible suffix in both locale
     h.ui.render({ ...h.view, state: "fallback", display: { ...h.view.display,
       primary: h.t("character_count", h.t("screen_number", "12,345,678")),
       charactersText: h.t("screen_number", "12,345,678") } });
-    assert.equal(h.nodes[".primary"].textContent, h.t("screen_number", "10M+") + unit);
+    assert.equal(h.nodes[".primary"].textContent, h.t("screen_number", "12,345,678") + unit);
     h.ui.render({ ...h.view, state: "loading" });
     assert.equal(h.nodes[".primary"].textContent, h.t("measuring"));
     h.ui.render({ ...h.view, exportBusy: true });
@@ -393,4 +393,79 @@ test("entry background override changes only the picture, keeps the published ti
   const editor = h.context.Chatcouter.meterUi.create({ document: h.document, window: {}, layout: theme, editing: true });
   editor.render(view);
   assert.equal(h.document.getElementById().shadowRoot.querySelector(".guide-canvas").dataset.backgroundStage, "2");
+});
+
+
+test("themed counts stay exact and motion changes switch abbreviation without resetting usage or controls", () => {
+  for (const locale of ["ko", "en"]) for (const showUnit of [true, false]) {
+    const media = { matches: false, addEventListener(_name, callback) { this.change = callback; } };
+    const frames = [], animations = [];
+    const theme = JSON.parse(fs.readFileSync("src/themes/default-sample.json", "utf8"));
+    theme.atlasUrl = "data:synthetic"; theme.conversation.components.measure.text.showUnit = showUnit;
+    const h = harness(locale, true, true, undefined, theme, {
+      matchMedia: () => media, requestAnimationFrame: fn => { frames.push(fn); return frames.length; },
+      getComputedStyle: () => ({ font: "14px Arial" }),
+    });
+    const flushFrames = () => { while (frames.length) frames.shift()(); };
+    h.ui.render(h.view);
+    const measure = h.nodes[".measure"], label = h.nodes[".primary"];
+    measure.clientWidth = 50;
+    Object.defineProperty(label, "scrollWidth", { get: () => label.textContent.length * 8 });
+    label.animate = () => { const animation = { cancelled: false, cancel() { this.cancelled = true; } }; animations.push(animation); return animation; };
+    flushFrames();
+    for (const value of [9999999, 10000000, 123456789123456]) for (const screen of [false, true]) {
+      const exact = value.toLocaleString("en"), scope = text => screen ? h.t("screen_number", text) : text;
+      const display = Object.freeze({ primary: h.t("character_count", scope(exact)), charactersText: scope(exact), secondary: "2.69 MB" });
+      const view = { ...h.view, display, state: screen ? "fallback" : "ready" };
+      h.ui.render(view); flushFrames();
+      const suffix = showUnit ? h.t("character_unit") : "";
+      assert.equal(label.textContent, scope(exact) + suffix);
+      assert.equal(measure.dataset.marquee, "true");
+      assert.equal(animations.at(-1).cancelled, false);
+      media.matches = true; media.change(); flushFrames();
+      assert.equal(label.textContent, scope(value >= 10000000 ? "10M+" : exact) + suffix);
+      assert.equal(animations.at(-1).cancelled, true);
+      if (value >= 10000000) assert.ok(measure.title.includes(display.primary));
+      assert.ok(measure.attributes["aria-label"].includes(display.primary));
+      assert.equal(measure.dataset.indicator, screen ? "attention" : "ready");
+      media.matches = false; media.change(); flushFrames();
+      assert.equal(label.textContent, scope(exact) + suffix);
+      assert.equal(h.nodes[".measure"], measure);
+      assert.equal(display.charactersText, scope(exact));
+      h.ui.render({ ...view, exportBusy: true, lastMeasuredDisplay: { ...display, conversationId: "synthetic" } }); flushFrames();
+      media.matches = true; media.change(); flushFrames();
+      assert.equal(label.textContent, h.t("export_preparing"));
+      assert.equal(measure.dataset.indicator, "busy");
+      media.matches = false; media.change(); flushFrames();
+    }
+    assert.deepEqual([h.calls.measure, h.calls.expand, h.calls.export], [0, 0, 0]);
+  }
+});
+
+test("entry clock switches 12/24 on the same visit, omits day periods and keeps a 24-hour tooltip", () => {
+  for (const locale of ["ko", "en"]) {
+    const h = harness(locale, true, true, undefined, true);
+    for (const [hour, expected] of [[0, "12:07:05"], [12, "12:07:05"], [13, "01:07:05"], [21, "09:07:05"]]) {
+      const date = new Date(2026, 9, 30, hour, 7, 5), enteredAt = date.getTime();
+      const full = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+      const view = { ...h.view, enteredAt, showEntryTime: true };
+      h.ui.render(view);
+      const node = h.nodes[".entry-time"];
+      assert.equal(node.textContent, full);
+      h.ui.render({ ...view, entryTimeFormat: "12h" });
+      assert.equal(node.textContent, expected);
+      assert.equal(node.title, h.t("entry_time", full));
+      h.ui.render({ ...view, entryTimeFormat: "12h", showEntryTime: false });
+      assert.equal(node.hidden, true);
+      h.ui.render({ ...view, entryTimeFormat: "12h" });
+      assert.equal(node.hidden, false); assert.equal(node.textContent, expected);
+      for (const entryTimeFormat of ["24h", "invalid", undefined]) {
+        h.ui.render({ ...view, entryTimeFormat });
+        assert.equal(node.textContent, full); assert.equal(h.nodes[".entry-time"], node);
+      }
+    }
+    h.ui.render({ ...h.view, enteredAt: null, entryTimeFormat: "12h" });
+    assert.equal(h.nodes[".entry-time"].textContent, ""); assert.equal(h.nodes[".entry-time"].title, "");
+    assert.deepEqual([h.calls.measure, h.calls.expand, h.calls.export], [0, 0, 0]);
+  }
 });

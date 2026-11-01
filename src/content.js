@@ -13,6 +13,7 @@
     meterUi,
     exportSettings,
     model,
+    automaticTotals,
     i18n,
     refreshPolicy,
   } = global.Chatcouter;
@@ -49,6 +50,7 @@
   let capacityReady = false, themeReady = false, userThemeApplied = false, appliedTheme = null;
   let showEntryTime = false;
   let entryRevision = 0;
+  let entryTimeFormat = "24h", entryFormatRevision = 0;
   let startupRetries = 0;
   let awaitingResponse = false;
   let pendingConversationCreation = false;
@@ -67,6 +69,8 @@
   let unverifiedResponseStreak = 0;
   let recoveryFailureStreak = 0;
   let baselineRequest = null;
+  let automaticBaseline = null;
+  let automaticBaselineRevision = 0;
   // Suppress response lifecycle tracking for a baseline refresh, including after
   // its request ends. Only the next submitted user turn resumes automatic work.
   let baselineTurnActive = false;
@@ -90,8 +94,10 @@
   let lastMeasuredDisplay = null;
   let capacityBackground = exportSettings.normalizeCapacityBackground();
   const capacityRevisions = { enabled: 0, limits: 0, entry: 0 };
-  let updateOnUserInput = false;
-  let desiredUpdateOnUserInput = false;
+  let updateOnUserInput = exportSettings.resolveUpdateOnUserInput(false);
+  let desiredUpdateOnUserInput = updateOnUserInput;
+  let fullUsageRefresh = true;
+  let fullSettingChangedDuringLoad = false;
   let sendShortcut = null;
   let sendShortcutChanged = false;
   let settingsLoaded = false;
@@ -100,8 +106,13 @@
     if (area !== "local") return;
     const appearance = global.Chatcouter.themeSettings;
     if (appearance && Object.hasOwn(changes, appearance.ENTRY)) {
-      entryRevision++; showEntryTime = changes[appearance.ENTRY].newValue === true; renderUi();
+      entryRevision++; showEntryTime = changes[appearance.ENTRY].newValue === true;
     }
+    if (appearance && Object.hasOwn(changes, appearance.ENTRY_FORMAT)) {
+      entryFormatRevision++;
+      entryTimeFormat = appearance.normalizeEntryTimeFormat(changes[appearance.ENTRY_FORMAT].newValue);
+    }
+    if (appearance && [appearance.ENTRY, appearance.ENTRY_FORMAT].some(key => Object.hasOwn(changes, key))) renderUi();
     if (appearance && [appearance.ENABLED, appearance.THEME].some(key => Object.hasOwn(changes, key))) refreshTheme(true);
     if ([exportSettings.CAPACITY_ENABLED_KEY, exportSettings.CAPACITY_LIMITS_KEY, exportSettings.CAPACITY_ENTRY_KEY].some(key => Object.hasOwn(changes, key))) {
       cancelEntryBackground();
@@ -118,10 +129,14 @@
       renderUi();
     }
     if (Object.hasOwn(changes, exportSettings.UPDATE_ON_INPUT_KEY)) {
-      desiredUpdateOnUserInput = exportSettings.normalizeUpdateOnUserInput(
+      desiredUpdateOnUserInput = exportSettings.resolveUpdateOnUserInput(
         changes[exportSettings.UPDATE_ON_INPUT_KEY].newValue,
       );
       if (!settingsLoaded) settingChangedDuringLoad = true;
+    }
+    if (Object.hasOwn(changes, exportSettings.FULL_USAGE_REFRESH_KEY)) {
+      fullUsageRefresh = exportSettings.normalizeFullUsageRefresh(changes[exportSettings.FULL_USAGE_REFRESH_KEY].newValue);
+      fullSettingChangedDuringLoad = true;
     }
     if (Object.hasOwn(changes, exportSettings.SEND_SHORTCUT_KEY)) {
       sendShortcut = exportSettings.normalizeSendShortcut(changes[exportSettings.SEND_SHORTCUT_KEY].newValue);
@@ -142,11 +157,15 @@
   }).catch(() => {
     diagnose("send-shortcut-settings-unavailable", { reason: "storage-read-failed" });
   });
-  const settingsReady = exportSettings.getUpdateOnUserInput().then((value) => {
-    if (!settingChangedDuringLoad) desiredUpdateOnUserInput = value;
+  const modeReady = exportSettings.getUpdateOnUserInput().then((value) => {
+    if (!settingChangedDuringLoad) desiredUpdateOnUserInput = exportSettings.resolveUpdateOnUserInput(value);
   }).catch(() => {
     diagnose("refresh-settings-unavailable", { reason: "storage-read-failed" });
-  }).then(() => {
+  });
+  const fullSettingReady = exportSettings.getFullUsageRefresh().then(value => {
+    if (!fullSettingChangedDuringLoad) fullUsageRefresh = value;
+  }).catch(() => diagnose("full-refresh-settings-unavailable", { reason: "storage-read-failed" }));
+  const settingsReady = Promise.all([modeReady, fullSettingReady]).then(() => {
     updateOnUserInput = desiredUpdateOnUserInput;
     settingsLoaded = true;
   });
@@ -182,11 +201,15 @@
     themeReady = false;
     const revision = ++themeRevision;
     const entryAtStart = entryRevision;
+    const formatAtStart = entryFormatRevision;
     let custom = false;
     try {
       const preferences = themeSettings ? await themeSettings.get() : { enabled: false, entry: false };
       if (revision !== themeRevision) return;
       if (entryAtStart === entryRevision) showEntryTime = preferences.entry;
+      if (formatAtStart === entryFormatRevision) {
+        entryTimeFormat = themeSettings ? themeSettings.normalizeEntryTimeFormat(preferences.entryTimeFormat) : "24h";
+      }
       renderUi();
       custom = preferences.enabled && Boolean(preferences.stored);
       const next = custom
@@ -254,6 +277,7 @@
       conversationId,
       enteredAt,
       showEntryTime,
+      entryTimeFormat,
       documentAction,
       state: measureState,
       display: measureDisplay,
@@ -361,12 +385,22 @@
     refreshBaseline("manual");
   }
 
-  function publishMeasurement(result, scope, fallbackReason = "") {
-    const totals = model.measureConversation(result.messages);
+  function publishMeasurement(result, scope, fallbackReason = "", recentTotals = null) {
     const isFull = scope === "full" || scope === "server-stored-unverified";
+    const isRecent = scope === "recent-dom";
+    if (isFull) {
+      const state = automaticTotals.create(result.messages);
+      automaticBaseline = state ? { conversationId: apiAdapter.getConversationId(), state } : null;
+    }
+    const totals = recentTotals || (isFull && automaticBaseline?.state.totals) || model.measureConversation(result.messages);
+    const completeReference = isFull || isRecent;
     const recovered = scope === "server-stored-unverified";
 
-    hasLatestSnapshot = isFull;
+    hasLatestSnapshot = completeReference;
+    if (isRecent) {
+      recoveryFailureStreak = 0;
+      updateUnverifiedResponseStreak("lightweight", { reason: "recent-dom-published" });
+    }
 
     if (isFull) {
       recoveryFailureStreak = 0;
@@ -380,17 +414,19 @@
     lastMeasuredDisplay = {
       conversationId: apiAdapter.getConversationId(),
       utf8Bytes: totals.utf8Bytes,
-      charactersText: isFull ? number(totals.characters) : t("screen_number", number(totals.characters)),
-      primary: t("character_count", isFull ? number(totals.characters) : t("screen_number", number(totals.characters))),
+      charactersText: completeReference ? number(totals.characters) : t("screen_number", number(totals.characters)),
+      primary: t("character_count", completeReference ? number(totals.characters) : t("screen_number", number(totals.characters))),
       secondary: model.formatBytes(totals.utf8Bytes),
     };
     entryBackground.published = true;
     render(
-      isFull ? "ready" : "fallback",
+      completeReference ? "ready" : "fallback",
       lastMeasuredDisplay.primary,
       lastMeasuredDisplay.secondary,
       [
-        recovered
+        isRecent
+          ? t("automatic_recent_hint")
+          : recovered
           ? t("baseline_success_hint")
           : isFull
           ? t("full_success_hint")
@@ -409,6 +445,27 @@
     diagnose("snapshot-published", { scope, ...refreshPolicy.summarizeMessages(result.messages) });
   }
 
+  function refreshAutomatic(trigger) {
+    if (baselineRequest || exportRequest || !apiAdapter.getConversationId()) return;
+    if (fullUsageRefresh) return refreshBaseline(trigger);
+    const baseline = automaticBaseline;
+    let recent, totals;
+    try {
+      recent = baseline?.conversationId === apiAdapter.getConversationId()
+        ? domAdapter.extractRecent(baseline.state.boundaryId) : null;
+      totals = recent?.ok ? baseline.state.update(recent.messages) : null;
+    } catch { /* Unsupported recent DOM uses the unchanged full checkpoint. */ }
+    if (!totals) {
+      diagnose("automatic-full-fallback", { trigger, reason: recent?.reason || "automatic-baseline-invalid" });
+      return refreshBaseline(trigger);
+    }
+    advanceRefreshEpoch("input-recent");
+    completePendingResponse("input-recent");
+    baselineTurnActive = true;
+    publishMeasurement(recent, "recent-dom", "", totals);
+    diagnose("automatic-recent-succeeded", { trigger, readMessages: recent.messages.length });
+  }
+
   function clearLatestSnapshot(reason = "unspecified") {
     const hadSnapshot = hasLatestSnapshot;
     hasLatestSnapshot = false;
@@ -423,6 +480,7 @@
     baselineTurnActive = true;
     regenerationIntent = null;
     const conversationId = apiAdapter.getConversationId();
+    const baselineRevision = automaticBaselineRevision;
     const token = refreshEpoch.capture({ conversationId, route: currentRoute() });
     const request = new AbortController();
     baselineRequest = request;
@@ -444,6 +502,9 @@
         return;
       }
       publishMeasurement(snapshot.result, "server-stored-unverified");
+      // Keep main's full publication contract, but a regeneration during this
+      // request must not restore the discarded incremental bookmark.
+      if (baselineRevision !== automaticBaselineRevision) automaticBaseline = null;
       diagnose("baseline-refresh-succeeded", {
         trigger,
         unchecked: snapshot.unchecked,
@@ -866,7 +927,7 @@
   }
 
   function finishPendingResponse() {
-    if (!awaitingResponse) return;
+    if (!exportSettings.AI_RESPONSE_REFRESH_AVAILABLE || !awaitingResponse) return;
     responseSettleTimer = null;
     if (pendingConversationCreation && !apiAdapter.getConversationId()) {
       diagnose("response-settle-deferred", { reason: "conversation-id-missing" });
@@ -911,6 +972,7 @@
   }
 
   function armResponseSettleCheck() {
+    if (!exportSettings.AI_RESPONSE_REFRESH_AVAILABLE) return;
     global.clearTimeout(responseSettleTimer);
     responseSettleTimer = global.setTimeout(finishPendingResponse, RESPONSE_SETTLE_MS);
   }
@@ -960,7 +1022,7 @@
     if (updateOnUserInput) {
       if (!newTurn) return;
       if (apiAdapter.getConversationId()) {
-        refreshBaseline("input-turn");
+        refreshAutomatic("input-turn");
       } else {
         advanceRefreshEpoch("input-turn");
         completePendingResponse("input-turn");
@@ -987,7 +1049,7 @@
       return;
     }
 
-    assistantActionKeys = domAdapter.getAssistantActionKeys();
+    assistantActionKeys = exportSettings.AI_RESPONSE_REFRESH_AVAILABLE ? domAdapter.getAssistantActionKeys() : [];
     regenerationIntent = null;
     if (newTurn) turnsSinceTrusted += 1;
     pendingResponseBaseline = trustedSummary;
@@ -1023,7 +1085,7 @@
   }
 
   function handleAssistantActionMutations(mutations) {
-    if (baselineTurnActive || updateOnUserInput) return;
+    if (!exportSettings.AI_RESPONSE_REFRESH_AVAILABLE || baselineTurnActive || updateOnUserInput) return;
     if (!domAdapter.mutationsTouchActionControls(mutations)) return;
 
     const previousKeys = assistantActionKeys;
@@ -1112,7 +1174,13 @@
   }
 
   function noteRegenerationIntent() {
-    assistantActionKeys = domAdapter.getAssistantActionKeys();
+    automaticBaseline = null;
+    automaticBaselineRevision += 1;
+    if (!exportSettings.AI_RESPONSE_REFRESH_AVAILABLE) {
+      diagnose("automatic-baseline-invalidated", { reason: "regeneration" });
+      return;
+    }
+    assistantActionKeys = exportSettings.AI_RESPONSE_REFRESH_AVAILABLE ? domAdapter.getAssistantActionKeys() : [];
     regenerationIntent = {
       baselineKey: latestAssistantActionKey(),
       expiresAt: Date.now() + REGENERATION_INTENT_MS,
@@ -1128,9 +1196,11 @@
   }
 
   function handleRouteChange() {
+    automaticBaseline = null;
+    automaticBaselineRevision += 1;
     lastRoute = currentRoute();
     regenerationIntent = null;
-    assistantActionKeys = domAdapter.getAssistantActionKeys();
+    assistantActionKeys = exportSettings.AI_RESPONSE_REFRESH_AVAILABLE ? domAdapter.getAssistantActionKeys() : [];
     const continuesNewConversation = awaitingResponse
       && pendingConversationCreation
       && Boolean(apiAdapter.getConversationId());
@@ -1216,7 +1286,7 @@
   });
 
   renderUi();
-  assistantActionKeys = domAdapter.getAssistantActionKeys();
+  assistantActionKeys = exportSettings.AI_RESPONSE_REFRESH_AVAILABLE ? domAdapter.getAssistantActionKeys() : [];
   observer.observe(document.documentElement, {
     childList: true,
     characterData: true,

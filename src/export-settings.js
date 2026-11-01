@@ -4,6 +4,9 @@
   const FORMATS = Object.freeze(["md", "json", "html"]);
   const KEY = "exportFormats";
   const UPDATE_ON_INPUT_KEY = "updateOnUserInput";
+  // Keep the response-completion mode wired for a future compatibility review.
+  const AI_RESPONSE_REFRESH_AVAILABLE = false;
+  const FULL_USAGE_REFRESH_KEY = "fullUsageRefresh";
   const FILENAME_OPTIONS_KEY = "filenameOptions";
   // Per-field keys prevent two option windows from overwriting unrelated edits.
   // The original object remains the fallback for profiles saved before this.
@@ -82,6 +85,10 @@
     return value === true;
   }
 
+  function resolveUpdateOnUserInput(value) {
+    return !AI_RESPONSE_REFRESH_AVAILABLE || normalizeUpdateOnUserInput(value);
+  }
+
   async function getUpdateOnUserInput() {
     const stored = await global.browser.storage.local.get(UPDATE_ON_INPUT_KEY);
     return normalizeUpdateOnUserInput(stored[UPDATE_ON_INPUT_KEY]);
@@ -90,6 +97,21 @@
   async function setUpdateOnUserInput(value) {
     if (typeof value !== "boolean") throw new TypeError("Update mode must be a boolean");
     await global.browser.storage.local.set({ [UPDATE_ON_INPUT_KEY]: value });
+    return value;
+  }
+
+  function normalizeFullUsageRefresh(value) {
+    return value !== false;
+  }
+
+  async function getFullUsageRefresh() {
+    const stored = await global.browser.storage.local.get(FULL_USAGE_REFRESH_KEY);
+    return normalizeFullUsageRefresh(stored[FULL_USAGE_REFRESH_KEY]);
+  }
+
+  async function setFullUsageRefresh(value) {
+    if (typeof value !== "boolean") throw new TypeError("Full refresh preference must be a boolean");
+    await global.browser.storage.local.set({ [FULL_USAGE_REFRESH_KEY]: value });
     return value;
   }
 
@@ -173,7 +195,9 @@
     getCapacityBackground, setCapacityBackgroundEnabled, setCapacityBackgroundLimits,
     FORMATS, KEY, normalizeFormats, getFormats, setFormats,
     FILENAME_OPTIONS_KEY, FILENAME_OPTION_KEYS, normalizeFilenameOptions, getExportPreferences, setFilenameOptions, patchFilenameOptions,
-    UPDATE_ON_INPUT_KEY, normalizeUpdateOnUserInput, getUpdateOnUserInput, setUpdateOnUserInput,
+    AI_RESPONSE_REFRESH_AVAILABLE, UPDATE_ON_INPUT_KEY, normalizeUpdateOnUserInput, resolveUpdateOnUserInput,
+    getUpdateOnUserInput, setUpdateOnUserInput,
+    FULL_USAGE_REFRESH_KEY, normalizeFullUsageRefresh, getFullUsageRefresh, setFullUsageRefresh,
     SEND_SHORTCUT_KEY, normalizeSendShortcut, sendShortcutFromEvent, matchesSendShortcut,
     getSendShortcut, setSendShortcut,
   });

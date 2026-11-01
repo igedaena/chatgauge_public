@@ -33,6 +33,10 @@ input { accent-color: #7c3aed; width: 16px; height: 16px; }
 .capacity-limit input:disabled { opacity: .65; }
 
 #theme-settings { margin-top: 16px; }
+.entry-time-format { padding-left: 26px; cursor: default; }
+.entry-time-format select { font: inherit; color: CanvasText; background: Canvas;
+  border: 1px solid GrayText; border-radius: 4px; padding: 3px 6px; }
+.entry-time-format select:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
 #theme-controls { margin-top: 8px; padding-left: 12px; border-left: 2px solid GrayText; }
 #theme-import { font: inherit; padding: 6px 12px; cursor: pointer; }
 #theme-status { font-size: 12px; min-height: 16px; }

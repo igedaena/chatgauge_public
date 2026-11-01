@@ -7,6 +7,8 @@
   function show() {
     $("theme-enabled").checked = preferences.enabled;
     $("entry-enabled").checked = preferences.entry;
+    $("entry-time-format").value = preferences.entryTimeFormat;
+    $("entry-time-format").disabled = saving || !preferences.entry;
     $("theme-controls").hidden = !preferences.enabled;
     $("capacity-limits").hidden = !$("capacity-enabled").checked;
     $("theme-file-status").textContent = t(preferences.stored ? "theme_loaded" : "theme_default_active");
@@ -17,13 +19,13 @@
     try { const next = await settings.get(); if (token === revision) { preferences = next; show(); } }
     catch { notice.finish(noticeToken, t("settings_load_failed")); }
   }
-  async function save(work) {
+  async function save(work, failureKey = "theme_import_failed") {
     if (saving) return;
     ns.optionsActions?.setBusy("theme", true);
     saving = true; show();
     const token = notice.begin(t("settings_saving"));
     try { await (ns.optionsActions ? ns.optionsActions.run(work) : work()); notice.finish(token, t("settings_saved")); }
-    catch { notice.finish(token, t("theme_import_failed")); }
+    catch { notice.finish(token, t(failureKey)); }
     finally { saving = false; await reload(); ns.optionsActions?.setBusy("theme", false); }
   }
   global.browser.storage.onChanged?.addListener((changes, area) => {
@@ -35,6 +37,10 @@
   });
   $("theme-enabled").addEventListener("change", () => { const value = $("theme-enabled").checked; save(() => settings.setFlag(settings.ENABLED, value)); });
   $("entry-enabled").addEventListener("change", () => { const value = $("entry-enabled").checked; save(() => settings.setFlag(settings.ENTRY, value)); });
+  $("entry-time-format").addEventListener("change", () => {
+    const value = $("entry-time-format").value;
+    save(() => settings.setEntryTimeFormat(value), "settings_save_failed");
+  });
   $("capacity-enabled").addEventListener("change", () => { $("capacity-limits").hidden = !$("capacity-enabled").checked; });
   $("theme-import").addEventListener("click", () => $("theme-file").click());
   $("theme-file").addEventListener("change", () => {

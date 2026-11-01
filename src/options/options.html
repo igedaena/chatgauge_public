@@ -29,11 +29,13 @@
     </fieldset>
     <details class="help">
       <summary id="refresh-heading"><span data-i18n="refresh_heading">Refresh behavior</span><span class="help-mark" aria-hidden="true">?</span><span class="visually-hidden" data-i18n="options_help">Help</span></summary>
-      <p class="hint" data-i18n="refresh_mode_hint">When enabled, your messages trigger a server-data refresh without waiting for the AI response to complete. The latest response may not be reflected until your next message. When disabled, refreshes follow response completion.</p>
+      <p class="hint" data-i18n="refresh_mode_hint">Your messages trigger automatic updates. By default, usage is refreshed from the full conversation stored on the server. Enable this option to update the estimate from recent messages shown on the page. If they cannot be read, a full refresh is attempted. Screen formatting and server timing can make counts differ; the latest messages or AI response may be reflected on a later input or manual refresh. Entry and manual refresh use full server data.</p>
+      <p id="response-mode-hint" class="hint" data-i18n="response_mode_hint" hidden>When disabled, automatic updates follow AI responses.</p>
       <p class="hint" data-i18n="refresh_scope_hint">Applies to all conversations. Changes take effect with your next message; loading already in progress continues.</p>
     </details>
     <fieldset id="refresh-settings" aria-labelledby="refresh-heading" disabled>
-      <label><input id="update-on-user-input" type="checkbox"> <span data-i18n="update_on_input">Refresh on user input</span></label>
+      <label><input id="recent-message-refresh" type="checkbox"> <span data-i18n="recent_message_refresh">Refresh from recent messages</span></label>
+      <label id="response-mode-setting" hidden><input id="update-on-user-input" type="checkbox"> <span data-i18n="update_on_input">Refresh on user input</span></label>
     </fieldset>
     <details class="help">
       <summary id="send-key-label"><span data-i18n="send_key_heading">Additional send shortcut</span><span class="help-mark" aria-hidden="true">?</span><span class="visually-hidden" data-i18n="options_help">Help</span></summary>
@@ -47,6 +49,12 @@
     </fieldset>
     <fieldset id="theme-settings">
       <label><input id="entry-enabled" type="checkbox" disabled> <span data-i18n="entry_enabled">Show conversation entry time</span></label>
+      <label class="entry-time-format"><span data-i18n="entry_time_format">Time format</span>
+        <select id="entry-time-format" disabled>
+          <option value="24h" data-i18n="entry_time_24">24-hour</option>
+          <option value="12h" data-i18n="entry_time_12">12-hour</option>
+        </select>
+      </label>
       <label><input id="theme-enabled" type="checkbox" disabled> <span data-i18n="theme_enabled">Enable user theme</span></label>
     </fieldset>
     <section id="theme-controls" hidden>

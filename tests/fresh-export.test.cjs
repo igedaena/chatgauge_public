@@ -7,7 +7,7 @@ const test = require("node:test");
 const path = require("node:path");
 const readZip = require("./helpers/read-zip.cjs");
 
-function harness(formats = ["md"], { inputMode = false, modeRead, filenameOptions, sendShortcut, shortcutRead, capacityRead, locale = "ko", now, themeRead } = {}) {
+function harness(formats = ["md"], { inputMode = false, modeRead, productMode = false, fullRefresh = false, fullRead, filenameOptions, sendShortcut, shortcutRead, capacityRead, locale = "ko", now, themeRead, appearanceRead } = {}) {
   const messages = [
     { id: "u1", role: "user", text: "new prompt" },
     { id: "a1", role: "assistant", text: "fresh answer" },
@@ -89,9 +89,11 @@ function harness(formats = ["md"], { inputMode = false, modeRead, filenameOption
       local: { get: async (key) => {
         if (Array.isArray(key) && key.includes("exportFormats")) exportPreferenceReads++;
         if (Array.isArray(key) && key.includes("capacityBackgroundEnabled") && capacityRead) return capacityRead();
+        if (Array.isArray(key) && key.includes("showEntryTime") && appearanceRead) return appearanceRead();
+        if (key === "fullUsageRefresh" && fullRead) return fullRead();
         return key === "updateOnUserInput" && modeRead
           ? modeRead() : key === "sendShortcut" && shortcutRead ? shortcutRead()
-            : ({ exportFormats: formats, updateOnUserInput: inputMode, filenameOptions, sendShortcut, ...appearanceValues });
+            : ({ exportFormats: formats, updateOnUserInput: inputMode, fullUsageRefresh: fullRefresh, filenameOptions, sendShortcut, ...appearanceValues });
       } },
       onChanged: { addListener(fn) { preferenceListener = fn; } },
     } },
@@ -115,7 +117,13 @@ function harness(formats = ["md"], { inputMode = false, modeRead, filenameOption
     console: { debug(...args) { logs.push(args); } },
   });
   function load(file) {
-    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
+    let source = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+    // Existing main regressions exercise the preserved AI/input paths with its
+    // internal availability enabled. Product cases load the shipped OFF flag.
+    if (!productMode && file === "src/export-settings.js") {
+      source = source.replace("const AI_RESPONSE_REFRESH_AVAILABLE = false;", "const AI_RESPONSE_REFRESH_AVAILABLE = true;");
+    }
+    vm.runInContext(source, context);
   }
   const apiAdapter = {
     getConversationId: () => context.location.pathname.split("/").at(-1),
@@ -157,6 +165,9 @@ function harness(formats = ["md"], { inputMode = false, modeRead, filenameOption
     changeMode(value, area = "local") {
       preferenceListener({ updateOnUserInput: { newValue: value } }, area);
     },
+    changeFull(value, area = "local") {
+      preferenceListener({ fullUsageRefresh: { newValue: value } }, area);
+    },
     changeCapacity(value, area = "local") {
       preferenceListener(Object.fromEntries(Object.entries(value).map(([key, newValue]) => [key, { newValue }])), area);
     },
@@ -175,6 +186,200 @@ function harness(formats = ["md"], { inputMode = false, modeRead, filenameOption
     },
   };
 }
+
+function recentFixture(h, specs) {
+  const context = vm.createContext({ TextEncoder, document: {}, location: { pathname: "/c/one" } });
+  for (const file of ["src/model.js", "src/adapters/chatgpt-dom.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
+  }
+  let fixture = require("./helpers/chatgpt-message-dom.cjs")([{ messages: specs }]);
+  const bookmarks = [];
+  h.context.Chatcouter.chatGptDomAdapter.extractRecent = id => {
+    bookmarks.push(id);
+    return context.Chatcouter.chatGptDomAdapter.extractRecent(id, fixture.root);
+  };
+  return { bookmarks, set(messages) { fixture = require("./helpers/chatgpt-message-dom.cjs")([{ messages }]); },
+    get reads() { return fixture.reads; } };
+}
+
+test("shipped input mode ignores both legacy values and read errors, uses real recent DOM and never starts AI observation", async () => {
+  for (const legacy of [false, true, "read-error"]) {
+    const h = harness(["md"], { productMode: true, inputMode: legacy === true,
+      ...(legacy === "read-error" ? { modeRead: async () => { throw Error("unavailable"); } } : {}) });
+    await finishAdmission(h);
+    const next = [...h.result.messages, { id: "u2", role: "user", text: "다음🙂" }];
+    const recent = recentFixture(h, next);
+    h.context.Chatcouter.chatGptDomAdapter.getAssistantActionKeys = () => { throw Error("AI observer must be OFF"); };
+    h.context.Chatcouter.chatGptDomAdapter.mutationsNeedMeasurement = () => true;
+    h.context.Chatcouter.chatGptDomAdapter.mutationsTouchActionControls = () => true;
+    submitPrompt(h); await flushAsync(); h.context.observe([]);
+    assert.equal(h.context.Chatcouter.exportSettings.AI_RESPONSE_REFRESH_AVAILABLE, false);
+    assert.equal(h.requests(), 1);
+    assert.deepEqual(recent.reads, ["a1", "u2"]);
+    assert.equal(h.nodes[".primary"].textContent, `${h.context.Chatcouter.model.measureConversation(next).characters}자`);
+    assert.equal(h.nodes[".measure"].dataset.indicator, "ready");
+    assert.match(h.nodes[".measure"].title, /최근 화면 메시지/);
+    assert.equal(h.timerCount(), 0);
+    assert.equal(events(h).some(e => e.event === "response-pending" || e.event === "response-settle-checked"), false);
+    h.changeMode(false); h.changeMode(true); submitPrompt(h); await flushAsync();
+    assert.equal(h.requests(), 1, "legacy changes cannot enable full or AI mode");
+  }
+});
+
+test("full selection keeps main checkpoint preparation and a changed selection applies only to subsequent work", async () => {
+  const h = harness(["md"], { productMode: true, fullRefresh: true });
+  await finishAdmission(h);
+  const recent = recentFixture(h, [...h.result.messages, { id: "u2", role: "user", text: "next" }]);
+  let finish, signal;
+  h.setExtract(options => { signal = options.signal; return new Promise(resolve => { finish = resolve; }); });
+  const epochs = events(h).filter(e => e.event === "refresh-epoch-advanced").length;
+  submitPrompt(h);
+  assert.equal(events(h).filter(e => e.event === "refresh-epoch-advanced").length, epochs + 1, "one main checkpoint preparation");
+  h.changeFull(false); submitPrompt(h); h.nodes[".measure"].listeners.click();
+  assert.equal(h.requests(), 2);
+  assert.equal(signal.aborted, false);
+  finish(h.result); await flushAsync();
+  submitPrompt(h); await flushAsync();
+  assert.equal(h.requests(), 2);
+  assert.deepEqual(recent.bookmarks, ["a1"]);
+  h.changeFull(true, "sync"); submitPrompt(h); await flushAsync();
+  assert.equal(h.requests(), 2, "unrelated storage area is ignored");
+});
+
+test("failed recent reads use one main full correction, preserve values and three-failure indication, then recent success recovers", async () => {
+  const h = harness(["md"], { productMode: true }); await finishAdmission(h);
+  const previous = h.nodes[".primary"].textContent;
+  h.context.Chatcouter.chatGptDomAdapter.extractRecent = () => ({ ok: false, reason: "synthetic-boundary-missing" });
+  h.setExtract(async () => ({ ok: false, reason: "synthetic-api-failure" }));
+  for (let i = 1; i <= 3; i++) {
+    submitPrompt(h); await flushAsync();
+    assert.equal(h.requests(), 1 + i);
+    assert.equal(h.nodes[".primary"].textContent, previous);
+    assert.equal(h.nodes[".measure"].dataset.indicator, i < 3 ? "attention" : "unavailable");
+    assert.equal(h.timerCount(), 0);
+  }
+  h.nodes[".measure"].listeners.click(); await flushAsync();
+  assert.equal(events(h).findLast(e => e.event === "baseline-refresh-failed").recoveryFailureStreak, 3);
+  recentFixture(h, [...h.result.messages, { id: "u2", role: "user", text: "next" }]);
+  const requests = h.requests(); submitPrompt(h); await flushAsync();
+  assert.equal(h.requests(), requests);
+  assert.equal(h.nodes[".measure"].dataset.indicator, "ready");
+  assert.equal(h.unverified(), 0);
+  h.changeFull(true); submitPrompt(h); await flushAsync();
+  assert.equal(events(h).findLast(e => e.event === "baseline-refresh-failed").recoveryFailureStreak, 1);
+});
+
+test("regeneration invalidates only the incremental bookmark, including when a main full refresh is in flight", async () => {
+  const h = harness(["md"], { productMode: true }); await finishAdmission(h);
+  const recent = recentFixture(h, h.result.messages);
+  const regeneration = { closest: selector => selector.includes("regenerate") ? {} : null };
+  Object.setPrototypeOf(regeneration, h.Element.prototype);
+  h.handlers.click({ target: regeneration });
+  assert.equal(h.timerCount(), 0);
+  let finish; h.setExtract(() => new Promise(resolve => { finish = resolve; }));
+  submitPrompt(h); assert.equal(h.requests(), 2);
+  h.handlers.click({ target: regeneration });
+  finish(h.result); await flushAsync();
+  h.setExtract(async () => h.result); submitPrompt(h); await flushAsync();
+  assert.equal(h.requests(), 3, "regeneration during full work leaves the next input needing a fresh checkpoint");
+  assert.deepEqual(recent.bookmarks, []);
+  submitPrompt(h); await flushAsync(); assert.equal(h.requests(), 3);
+});
+
+test("View and Export keep independent full reads and do not replace the input bookmark; new input cancels document work", async () => {
+  const h = harness(["json"], { productMode: true }); await finishAdmission(h);
+  const u2 = { id: "u2", role: "user", text: "next" };
+  const recent = recentFixture(h, [...h.result.messages, u2]);
+  submitPrompt(h); await flushAsync();
+  const value = h.nodes[".primary"].textContent;
+  await h.clickView(); await flushAsync(); await h.click(); await flushAsync();
+  assert.equal(h.requests(), 3);
+  assert.equal(h.nodes[".primary"].textContent, value);
+  recent.set([u2, { id: "a2", role: "assistant", text: "reply" }]);
+  let finish, signal; h.setExtract(options => { signal = options.signal; return new Promise(resolve => { finish = resolve; }); });
+  const pending = h.click(); await flushAsync();
+  submitPrompt(h); await flushAsync();
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(recent.bookmarks, ["a1", "u2"]);
+  assert.equal(h.requests(), 4, "input remains a recent update while document preparation is canceled");
+  const downloaded = h.downloads.length; finish(h.result); await pending; await flushAsync();
+  assert.equal(h.downloads.length, downloaded);
+});
+
+test("main-style and shipped full input paths publish the same result with modern DOM that full extract cannot observe", async () => {
+  const modern = require("./helpers/chatgpt-message-dom.cjs")([{ messages: [
+    { id: "different-user", role: "user", text: "same prompt" }, { id: "modern-ai", role: "assistant", text: "reply" },
+  ] }]);
+  const context = vm.createContext({ TextEncoder, document: modern.root, location: { pathname: "/c/one" } });
+  for (const file of ["src/model.js", "src/adapters/chatgpt-dom.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
+  const published = [];
+  for (const productMode of [false, true]) {
+    const h = harness(["md"], { productMode, inputMode: true, fullRefresh: true });
+    h.context.Chatcouter.chatGptDomAdapter.extract = () => context.Chatcouter.chatGptDomAdapter.extract();
+    await finishAdmission(h); submitPrompt(h); await flushAsync();
+    assert.equal(h.requests(), 2); assert.equal(h.nodes[".measure"].dataset.indicator, "ready");
+    assert.equal(events(h).some(e => e.reason === "api-user-tail-behind-dom"), false);
+    published.push([h.nodes[".primary"].textContent, h.nodes[".secondary"].textContent, h.nodes[".measure"].title]);
+  }
+  assert.deepEqual(published[0], published[1]);
+});
+
+test("missing or removed product preference selects full reads while explicit lightweight stays lightweight", async () => {
+  for (const fullRefresh of [undefined, true, false]) {
+    const h = harness(["md"], { productMode: true,
+      fullRead: async () => fullRefresh === undefined ? {} : { fullUsageRefresh: fullRefresh } });
+    await finishAdmission(h);
+    const recent = recentFixture(h, h.result.messages);
+    submitPrompt(h); await flushAsync();
+    assert.equal(h.requests(), fullRefresh === false ? 1 : 2);
+    assert.deepEqual(recent.bookmarks, fullRefresh === false ? ["a1"] : []);
+    if (fullRefresh === false) {
+      h.changeFull(undefined);
+      submitPrompt(h); await flushAsync();
+      assert.equal(h.requests(), 2, "removing the setting restores full reads on the next input");
+    }
+  }
+});
+
+test("full preference read failure uses full reads and a newer storage notification wins over the initial read", async () => {
+  const h = harness(["md"], { productMode: true, fullRead: async () => { throw Error("unavailable"); } });
+  await finishAdmission(h); recentFixture(h, h.result.messages);
+  submitPrompt(h); await flushAsync(); assert.equal(h.requests(), 2);
+  let finish;
+  const race = harness(["md"], { productMode: true, fullRead: () => new Promise(resolve => { finish = resolve; }) });
+  race.changeFull(true); finish({ fullUsageRefresh: false });
+  await finishAdmission(race); recentFixture(race, race.result.messages);
+  submitPrompt(race); await flushAsync(); assert.equal(race.requests(), 2);
+});
+
+test("product new-chat resolution and room navigation establish a full checkpoint before recent work", async () => {
+  const h = harness(["md"], { productMode: true });
+  h.context.location.pathname = "/";
+  h.context.document.querySelector = () => ({});
+  h.context.Chatcouter.chatGptApiAdapter.getConversationId = () => h.context.location.pathname.startsWith("/c/")
+    ? h.context.location.pathname.slice(3) : "";
+  await flushAsync(); h.context.observe([]); submitPrompt(h); await flushAsync();
+  assert.equal(h.requests(), 0);
+  h.context.location.pathname = "/c/created"; h.context.observe([]); await flushAsync();
+  assert.equal(h.requests(), 1);
+  const recent = recentFixture(h, h.result.messages);
+  submitPrompt(h); await flushAsync(); assert.equal(h.requests(), 1);
+  h.context.location.pathname = "/c/other"; h.context.observe([]); await finishAdmission(h);
+  assert.equal(h.requests(), 2);
+  submitPrompt(h); await flushAsync(); assert.equal(h.requests(), 2);
+  assert.deepEqual(recent.bookmarks, ["a1", "a1"]);
+});
+
+test("product Enter fallback is canceled by a submit event without duplicating a synchronous recent update", async () => {
+  const h = harness(["md"], { productMode: true }); await finishAdmission(h);
+  const recent = recentFixture(h, h.result.messages);
+  const composer = { value: "next", isConnected: true, closest: () => composer };
+  Object.setPrototypeOf(composer, h.Element.prototype);
+  h.handlers.keydown({ target: composer, key: "Enter", shiftKey: false });
+  composer.value = ""; submitPrompt(h); await flushAsync();
+  assert.equal(h.hasDelay(100), false); assert.equal(h.hasDelay(150), false);
+  assert.equal(h.requests(), 1); assert.deepEqual(recent.bookmarks, ["a1"]);
+});
 
 test("home settings click is localized, independent of measurement and retryable without a stale failure overwriting another room", async () => {
   for (const locale of ["ko", "en"]) {
@@ -1963,7 +2168,7 @@ test("input mode goes yellow then unavailable after three automatic failures and
     assert.equal(h.nodes[".primary"].textContent, value);
     assert.equal(h.timerCount(), 0);
   }
-  assert.match(h.nodes[".measure"].title, /다음 메시지.*서버 저장분을 다시 조회/);
+  assert.match(h.nodes[".measure"].title, /다음 메시지.*다시 시도/);
   h.nodes[".measure"].listeners.click();
   await flushAsync();
   const failed = h.logs.map(([, text]) => JSON.parse(text)).findLast(e => e.event === "baseline-refresh-failed");
@@ -2318,4 +2523,30 @@ test('theme and entry preference changes keep measurement requests and entry coo
  assert.equal(h.nodes['.entry-time'].hidden,false);
  h.changeAppearance({showEntryTime:false});await flushAsync();assert.equal(h.nodes['.entry-time'].hidden,true);
  assert.equal(h.requests(),calls);assert.equal(h.timerCount(),timers);
+});
+
+
+test("entry format and visibility changes survive a stale initial read without restarting the visit or measurement", async () => {
+  for (const field of ["entryTimeFormat", "showEntryTime"]) {
+    let release, clock = new Date(2026, 9, 30, 21, 7, 5).getTime();
+    const enteredAt = clock, pending = new Promise(resolve => { release = resolve; });
+    const h = harness(["md"], { productMode: true, now: () => clock, appearanceRead: () => pending });
+    await finishAdmission(h);
+    const calls = h.requests(), timers = h.timerCount();
+    clock += 3600000;
+    h.changeAppearance(field === "entryTimeFormat" ? { entryTimeFormat: "12h" } : { showEntryTime: false });
+    release({ showEntryTime: true, entryTimeFormat: field === "entryTimeFormat" ? "24h" : "12h" });
+    await flushAsync();
+    const entry = h.nodes[".entry-time"], style = entry.attributes.style;
+    const full = new Date(enteredAt).toLocaleTimeString("ko", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    assert.equal(entry.textContent, "09:07:05");
+    assert.equal(entry.hidden, field === "showEntryTime");
+    assert.equal(entry.title, h.context.Chatcouter.i18n.t("entry_time", full));
+    h.changeAppearance({ showEntryTime: true, entryTimeFormat: "24h" }); await flushAsync();
+    assert.equal(entry.textContent, full); assert.equal(entry.hidden, false);
+    h.changeAppearance({ entryTimeFormat: undefined }); await flushAsync();
+    assert.equal(entry.textContent, full); assert.equal(entry.attributes.style, style);
+    assert.equal(h.nodes[".entry-time"], entry);
+    assert.equal(h.requests(), calls); assert.equal(h.timerCount(), timers);
+  }
 });

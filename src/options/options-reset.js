@@ -12,7 +12,7 @@
       button.disabled = busy.size > 0;
     },
   });
-  const keys = [settings.KEY, settings.UPDATE_ON_INPUT_KEY, settings.SEND_SHORTCUT_KEY,
+  const keys = [settings.KEY, settings.UPDATE_ON_INPUT_KEY, settings.FULL_USAGE_REFRESH_KEY, settings.SEND_SHORTCUT_KEY,
     settings.FILENAME_OPTIONS_KEY, ...Object.values(settings.FILENAME_OPTION_KEYS),
     settings.CAPACITY_ENABLED_KEY, settings.CAPACITY_LIMITS_KEY, settings.CAPACITY_ENTRY_KEY,
     ...ns.themeSettings.keys];

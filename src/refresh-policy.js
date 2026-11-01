@@ -62,7 +62,7 @@
     outcome = "unchanged",
     responseMode = "",
   } = {}) {
-    if (outcome === "verified-full" || outcome === "baseline-recovered" || outcome === "route-reset") return 0;
+    if (outcome === "verified-full" || outcome === "baseline-recovered" || outcome === "lightweight" || outcome === "route-reset") return 0;
     if (
       outcome === "uncertain"
       && (responseMode === "new-turn" || responseMode === "regeneration")
