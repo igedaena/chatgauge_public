@@ -1,5 +1,11 @@
 # ChatGauge
 
+## Maintenance ended / 유지보수 종료 — 2026-12-18
+
+Active development and maintenance have ended. The last released extension is **0.3.8** and the standalone theme editor is **0.1.1**. Existing releases and downloads remain available. The owner reports that the extension still works in their current environment; future ChatGPT/API/browser changes will not receive planned compatibility fixes. The public repository is being archived for read-only reference. Existing license terms continue to apply.
+
+개발과 유지보수를 종료했습니다. 현재 사용자 환경에서 정상 동작하는 마지막 버전과 기존 다운로드는 유지합니다. 향후 사이트/API/브라우저 변경에 대한 수정은 예정하지 않습니다.
+
 **ChatGPT sign-in required. Signed-out chats are not supported. No paid plan is required.**
 
 **ChatGPT 로그인 필요 · 비로그인 대화 미지원 · 유료 플랜 불필요**

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-18 — Maintenance ended
+
+Documentation/archival only. Existing extension 0.3.8 and theme editor 0.1.1 releases are retained; no runtime changes or new release.
+
 ## 0.3.8 — Published on Firefox Add-ons, 2026-11-01
 
 - Refresh automatically when a message is submitted, using full server-stored
